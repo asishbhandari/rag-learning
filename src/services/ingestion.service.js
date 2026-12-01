@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chunkText } from "./chunk.service.js";
 import { generateEmbedding } from "./embedding.service.js";
+import { saveChunks } from "../repositories/memory.repository.js";
 
 export async function ingestDocument({ title, text }) {
     if (!title || typeof title !== "string") {
@@ -24,15 +25,25 @@ export async function ingestDocument({ title, text }) {
         const embedding = await generateEmbedding(chunk.content);
 
         processedChunks.push({
-        id: randomUUID(),
-        documentId,
-        documentTitle: title,
-        chunkIndex: chunk.chunkIndex,
-        content: chunk.content,
-        start: chunk.start,
-        end: chunk.end,
-        embedding,
-        createdAt: new Date().toISOString(),
+            id: randomUUID(),
+            documentId,
+            documentTitle: title,
+            chunkIndex: chunk.chunkIndex,
+            content: chunk.content,
+            start: chunk.start,
+            end: chunk.end,
+            embedding,
+            createdAt: new Date().toISOString(),
         });
     }
+
+    // 4. Save all processed chunks
+    saveChunks(processedChunks);
+
+    // 5. Return ingestion summary
+    return {
+        documentId,
+        title,
+        totalChunks: processedChunks.length,
+    };
 }
