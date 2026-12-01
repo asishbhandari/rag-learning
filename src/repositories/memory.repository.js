@@ -1,33 +1,19 @@
 
-export class MemoryVectorRepository {
-  constructor() {
-    this.chunks = [];
-  }
+const chunks = [];
 
-  async insertChunks(chunks) {
-    this.chunks.push(...chunks);
-    return chunks.length;
-  }
+export function saveChunks(newChunks) {
+  chunks.push(...newChunks);
+  return newChunks;
+}
 
-  async getAllChunks() {
-    return this.chunks;
-  }
+export function getAllChunks() {
+  return chunks;
+}
 
-  async searchSimilar(queryEmbedding, topK = 5) {
-    // We'll implement this after cosine similarity.
-  }
+export function getChunkCount() {
+  return chunks.length;
+}
 
-  async deleteByDocumentId(documentId) {
-    const before = this.chunks.length;
-
-    this.chunks = this.chunks.filter(
-      chunk => chunk.documentId !== documentId
-    );
-
-    return before - this.chunks.length;
-  }
-
-  async clear() {
-    this.chunks = [];
-  }
+export function clearChunks() {
+  chunks.length = 0;
 }

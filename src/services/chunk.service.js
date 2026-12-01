@@ -1,28 +1,33 @@
 
 export function chunkText(text, chunkSize = 500, overlap = 100) {
-  if (chunkSize <= 0) {
-    throw new Error("chunkSize must be greater than 0");
+  if (typeof text !== "string" || !text.trim()) {
+    throw new Error("Text must be a non-empty string");
   }
-
-  if (overlap < 0 || overlap >= chunkSize) {
-    throw new Error("overlap must be >= 0 and < chunkSize");
+  if (chunkSize <= 0 || overlap < 0 || overlap >= chunkSize) {
+    throw new Error("Invalid chunkSize or overlap");
   }
-
-  const cleanText = text.replace(/\s+/g, " ").trim();
-
-  if (!cleanText) return [];
 
   const chunks = [];
+  const step = chunkSize - overlap;
+  
   let start = 0;
+  let chunkIndex = 0;
 
-  while (start < cleanText.length) {
-    const end = Math.min(start + chunkSize, cleanText.length);
+  while (start < text.length){
+    const end = Math.min(start + chunkSize, text.length);
 
-    chunks.push(cleanText.slice(start, end));
+    const content = text.slice(start, end).trim();
+    if (content) {
+      chunks.push({
+        chunkIndex,
+        content,
+        start,
+        end,
+      });
 
-    if (end === cleanText.length) break;
-
-    start += chunkSize - overlap;
+      chunkIndex++;
+    }
+    start += step;
   }
 
   return chunks;
