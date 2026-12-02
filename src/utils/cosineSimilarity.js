@@ -1,7 +1,15 @@
 
 export function cosineSimilarity(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b)) {
+    throw new Error("Both inputs must be arrays");
+  }
+
   if (a.length !== b.length) {
     throw new Error("Vectors must have the same dimensions");
+  }
+
+  if (a.length === 0) {
+    throw new Error("Vectors cannot be empty");
   }
 
   let dotProduct = 0;
@@ -14,11 +22,12 @@ export function cosineSimilarity(a, b) {
     magnitudeB += b[i] * b[i];
   }
 
+  magnitudeA = Math.sqrt(magnitudeA);
+  magnitudeB = Math.sqrt(magnitudeB);
+
   if (magnitudeA === 0 || magnitudeB === 0) {
-    return 0;
+    throw new Error("Cannot calculate similarity for zero vectors");
   }
 
-  return dotProduct / (
-    Math.sqrt(magnitudeA) * Math.sqrt(magnitudeB)
-  );
+  return dotProduct / (magnitudeA * magnitudeB);
 }
