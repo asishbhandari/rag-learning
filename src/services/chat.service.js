@@ -1,33 +1,38 @@
 
 import { retrieveRelevantChunks } from "./retrieval.service.js";
-import { generateAnswer } from "./llm.service.js";
+import { buildRagPrompt } from "./prompt.service.js";
+import { generateAnswer } from "./generation.service.js";
 
-export async function chatWithDocuments(question, vectorRepository) {
-  // Retrieve relevant document chunks
-  const retrievedChunks = await retrieveRelevantChunks(
-    question,
-    vectorRepository,
-    3
-  );
+export async function chat(question, topK = 3) {
+  // 1. Retrieve relevant chunks
+  const retrievedChunks = await retrieveRelevantChunks(question, topK);
 
   if (retrievedChunks.length === 0) {
     return {
-      answer: "I don't have any documents to search yet.",
-      sources: []
+      answer: "I could not find relevant information in the available documents.",
+      sources: [],
     };
   }
 
-  // Generate answer using retrieved context
-  const answer = await generateAnswer(question, retrievedChunks);
+  // 2. Construct the context and prompt input
+  const { context } = buildRagPrompt(question, retrievedChunks);
 
-  // Return answer and source information
+  // 3. Generate an answer using the LLM
+  const answer = await generateAnswer({
+    question,
+    context,
+  });
+
+  // 4. Return answer along with its sources
+  const sources = retrievedChunks.map((chunk) => ({
+    documentId: chunk.documentId,
+    documentTitle: chunk.documentTitle,
+    chunkIndex: chunk.chunkIndex,
+    score: chunk.score,
+  }));
+
   return {
     answer,
-    sources: retrievedChunks.map(chunk => ({
-      documentId: chunk.documentId,
-      documentTitle: chunk.documentTitle,
-      chunkIndex: chunk.chunkIndex,
-      score: Number(chunk.score.toFixed(4))
-    }))
+    sources,
   };
 }
