@@ -1,7 +1,8 @@
 
+import { searchSimilarChunks } from "../repositories/postgres.repository.js";
 import { generateEmbedding } from "./embedding.service.js";
-import { cosineSimilarity } from "../utils/cosineSimilarity.js";
-import { getAllChunks } from "../repositories/memory.repository.js";
+// import { cosineSimilarity } from "../utils/cosineSimilarity.js";
+// import { getAllChunks } from "../repositories/memory.repository.js";
 
 export async function retrieveRelevantChunks(query, topK=3) {
 
@@ -17,21 +18,23 @@ export async function retrieveRelevantChunks(query, topK=3) {
   const queryEmbedding = await generateEmbedding(query);
 
   // 2. Get all stored chunks
-  const chunks = getAllChunks();
+  // const chunks = getAllChunks();
 
-  if (chunks.length === 0) {
-    return [];
-  }
+  // if (chunks.length === 0) {
+  //   return [];
+  // }
 
-  // 3. Calculate similarity score for every chunk
-  const scoredChunks = chunks.map(chunk => ({
-    ...chunk,
-    score: cosineSimilarity(queryEmbedding, chunk.embedding)
-  }));
+  // // 3. Calculate similarity score for every chunk
+  // const scoredChunks = chunks.map(chunk => ({
+  //   ...chunk,
+  //   score: cosineSimilarity(queryEmbedding, chunk.embedding)
+  // }));
 
-  // 4. Sort from most relevant to least relevant
-  scoredChunks.sort((a, b) => b.score - a.score);
+  // // 4. Sort from most relevant to least relevant
+  // scoredChunks.sort((a, b) => b.score - a.score);
 
-  // 5. Return top K chunks
-  return scoredChunks.slice(0, topK);
+  // // 5. Return top K chunks
+  // return scoredChunks.slice(0, topK);
+
+  return searchSimilarChunks(queryEmbedding, topK);
 }

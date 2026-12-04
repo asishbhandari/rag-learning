@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 
 import { ingestDocument } from "../services/ingestion.service.js";
 import { chat } from "../services/chat.service.js";
-import { clearChunks } from "../repositories/memory.repository.js";
+// import { clearChunks } from "../repositories/memory.repository.js";
+
+import {
+  deleteChunksByDocumentId,
+} from "../repositories/postgres.repository.js";
+
+import { pool } from "../config/database.js";
 
 const documentText = `
 MongoDB indexing is an important technique for improving query performance.
@@ -30,47 +36,60 @@ It can reduce database load by storing frequently accessed data.
 `;
 
 async function testChat() {
-  clearChunks();
+  // clearChunks();
+  let documentId;
 
-  // Step 1: Ingest document
-  const ingestionResult = await ingestDocument({
-    title: "MongoDB Performance Guide",
-    text: documentText,
-  });
+  try {
+    // Step 1: Ingest document
+    const ingestionResult = await ingestDocument({
+      title: "MongoDB Performance Guide",
+      text: documentText,
+    });
+  
+    documentId = ingestionResult.documentId;
+  
+    console.log("Document ingested:", ingestionResult.totalChunks, "chunks");
+  
+    // Step 2: Ask a question
+    const question = "Why do MongoDB indexes improve read performance, and what are their disadvantages?";
+  
+    console.log("\nQuestion:", question);
+    console.log("\nGenerating answer...\n");
+  
+    // Step 3: Execute complete RAG flow
+    const result = await chat(question, 3);
+  
+    // Step 4: Validate response
+    assert.ok(result.answer.length > 0);
+    assert.ok(result.sources.length > 0);
+  
+    console.log("========== RAG ANSWER ==========\n");
+    console.log(result.answer);
+  
+    console.log("\n========== SOURCES ==========\n");
+  
+    result.sources.forEach((source, index) => {
+      console.log(`Source ${index + 1}:`);
+      console.log("Document:", source.documentTitle);
+      console.log("Chunk:", source.chunkIndex);
+      console.log("Similarity:", source.score.toFixed(4));
+      console.log();
+    });
+    console.log("PostgreSQL RAG chat test passed!");
+    console.log("All RAG chat tests passed!");
+    
+  } finally {
+    if (documentId) {
+      await deleteChunksByDocumentId(documentId);
+    }
 
-  console.log("Document ingested:", ingestionResult.totalChunks, "chunks");
-
-  // Step 2: Ask a question
-  const question =
-    "Why do MongoDB indexes improve read performance, and what are their disadvantages?";
-
-  console.log("\nQuestion:", question);
-  console.log("\nGenerating answer...\n");
-
-  // Step 3: Execute complete RAG flow
-  const result = await chat(question, 3);
-
-  // Step 4: Validate response
-  assert.ok(result.answer.length > 0);
-  assert.ok(result.sources.length > 0);
-
-  console.log("========== RAG ANSWER ==========\n");
-  console.log(result.answer);
-
-  console.log("\n========== SOURCES ==========\n");
-
-  result.sources.forEach((source, index) => {
-    console.log(`Source ${index + 1}:`);
-    console.log("Document:", source.documentTitle);
-    console.log("Chunk:", source.chunkIndex);
-    console.log("Similarity:", source.score.toFixed(4));
-    console.log();
-  });
-
-  console.log("All RAG chat tests passed!");
+    await pool.end();
+  }
 }
 
 testChat().catch((error) => {
-  console.error("RAG chat test failed:", error);
+  // console.error("RAG chat test failed:", error);
+  // process.exitCode = 1;
+  console.error("PostgreSQL RAG chat test failed:", error);
   process.exitCode = 1;
 });

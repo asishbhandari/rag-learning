@@ -67,3 +67,41 @@ export async function deleteChunksByDocumentId(documentId) {
 
     return result.rowCount;
 }
+
+
+export async function searchSimilarChunks(queryEmbedding, topK = 3) {
+    if (!Array.isArray(queryEmbedding) || queryEmbedding.length !== 768) {
+        throw new Error("Query embedding must contain 768 dimensions");
+    }
+
+    if (!Number.isInteger(topK) || topK <= 0) {
+        throw new Error("topK must be a positive integer");
+    }
+
+    const query = `
+        SELECT
+        id,
+        document_id,
+        document_title,
+        chunk_index,
+        content,
+        1 - (embedding <=> $1::vector) AS score
+        FROM document_chunks
+        ORDER BY embedding <=> $1::vector ASC
+        LIMIT $2
+    `;
+
+    const result = await pool.query(query, [
+        JSON.stringify(queryEmbedding),
+        topK,
+    ]);
+
+    return result.rows.map((row) => ({
+        id: row.id,
+        documentId: row.document_id,
+        documentTitle: row.document_title,
+        chunkIndex: row.chunk_index,
+        content: row.content,
+        score: Number(row.score),
+    }));
+}
