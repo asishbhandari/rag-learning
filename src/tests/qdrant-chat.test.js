@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 
 import { ingestDocument } from "../services/ingestion.service.js";
 import { chat } from "../services/chat.service.js";
+import { deleteChunksByDocumentId } from "../repositories/vector.repository.js";
+// import { deleteChunksByDocumentId } from "../repositories/qdrant.repository.js";
 
-import {
-  deleteChunksByDocumentId,
-} from "../repositories/qdrant.repository.js";
 
 const documentText = `
 MongoDB indexing is an important technique for improving query performance.
@@ -82,7 +81,7 @@ async function testChat() {
   } finally {
     if (documentId) {
       await deleteChunksByDocumentId(documentId);
-      console.log("\nTest document cleaned up from Qdrant.");
+      console.log("\nTest document cleaned up from selected database.");
     }
   }
 }

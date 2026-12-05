@@ -1,6 +1,7 @@
 
 // import { searchSimilarChunks } from "../repositories/postgres.repository.js";
-import { searchSimilarChunks } from "../repositories/qdrant.repository.js";
+// import { searchSimilarChunks } from "../repositories/qdrant.repository.js";
+import { searchSimilarChunks } from "../repositories/vector.repository.js";
 import { generateEmbedding } from "./embedding.service.js";
 // import { cosineSimilarity } from "../utils/cosineSimilarity.js";
 // import { getAllChunks } from "../repositories/memory.repository.js";

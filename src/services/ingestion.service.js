@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { chunkText } from "./chunk.service.js";
 import { generateEmbedding } from "./embedding.service.js";
-import { saveChunks } from "../repositories/qdrant.repository.js";
+import { saveChunks } from "../repositories/vector.repository.js";
+// import { saveChunks } from "../repositories/qdrant.repository.js";
 // import { saveChunks } from "../repositories/postgres.repository.js";
 // import { saveChunks } from "../repositories/memory.repository.js";
 
