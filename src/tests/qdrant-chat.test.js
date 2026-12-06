@@ -51,8 +51,7 @@ async function testChat() {
     );
 
     // Step 2: Ask a question
-    const question =
-      "Why do MongoDB indexes improve read performance, and what are their disadvantages?";
+    const question ="Why do MongoDB indexes improve read performance, and what are their disadvantages?";
 
     console.log("\nQuestion:", question);
 
@@ -87,6 +86,8 @@ async function testChat() {
     // Step 4: Validate response
     assert.ok(result.answer.length > 0);
     assert.ok(result.sources.length > 0);
+    console.log("\n========== CITATION VALIDATION ==========");
+    console.log(result.citationValidation);
 
     console.log("========== RAG ANSWER ==========\n");
     console.log(result.answer);
@@ -101,7 +102,7 @@ async function testChat() {
       console.log();
     });
 
-    console.log("Qdrant RAG chat test passed!");
+    console.log("RAG chat test passed!");
 
   } finally {
     if (documentId) {
