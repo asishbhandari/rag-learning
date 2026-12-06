@@ -89,6 +89,14 @@ async function testChat() {
     console.log("\n========== CITATION VALIDATION ==========");
     console.log(result.citationValidation);
 
+    console.log("\n========== SEMANTIC CITATION VERIFICATION ==========");
+    console.dir(result.semanticCitationVerification, {
+      depth: null,
+    });
+
+    console.log("\n========== CLAIM COVERAGE ==========");
+    console.log(result.semanticCitationVerification.coverage);
+
     console.log("========== RAG ANSWER ==========\n");
     console.log(result.answer);
 

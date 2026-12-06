@@ -2,11 +2,17 @@
 import { retrieveRelevantChunks } from "./retrieval.service.js";
 import { buildRagPrompt } from "./prompt.service.js";
 import { generateAnswer } from "./generation.service.js";
+
 import { validateCitations } from "../utils/citation-validator.js";
+import { verifyCitations } from "./citation-verification.service.js";
 
 export async function chat(question, topK = 3, filters = {}) {
   // 1. Retrieve relevant chunks
-  const retrievedChunks = await retrieveRelevantChunks(question, topK, filters);
+  const retrievedChunks = await retrieveRelevantChunks(
+    question,
+    topK,
+    filters
+  );
 
   if (retrievedChunks.length === 0) {
     return {
@@ -17,13 +23,17 @@ export async function chat(question, topK = 3, filters = {}) {
         invalidCitations: [],
         totalCitations: 0,
       },
+      semanticCitationVerification: {
+        isValid: true,
+        claims: [],
+      },
     };
   }
 
-  // 2. Construct the context and prompt input
+  // 2. Construct context
   const { context } = buildRagPrompt(question, retrievedChunks);
 
-  // 3. Generate an answer using the LLM
+  // 3. Generate answer
   const answer = await generateAnswer({
     question,
     context,
@@ -35,18 +45,25 @@ export async function chat(question, topK = 3, filters = {}) {
     retrievedChunks
   );
 
-  // 5. Prepare source metadata
-  const sources = retrievedChunks.map((chunk) => ({
+  // 5. Verify semantic support
+  const semanticCitationVerification = await verifyCitations(
+    answer,
+    retrievedChunks
+  );
+
+  // 6. Prepare source metadata
+  const sources = retrievedChunks.map(chunk => ({
     documentId: chunk.documentId,
     documentTitle: chunk.documentTitle,
     chunkIndex: chunk.chunkIndex,
     score: chunk.score,
   }));
 
-  // 6. Return answer, sources, and citation validation
+  // 7. Return complete RAG response
   return {
     answer,
     sources,
-    citationValidation
+    citationValidation,
+    semanticCitationVerification,
   };
 }
