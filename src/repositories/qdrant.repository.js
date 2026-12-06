@@ -59,7 +59,7 @@ export async function saveChunks(chunks) {
 }
 
 // Search for semantically similar chunks.
-export async function searchSimilarChunks(queryEmbedding, topK = 3) {
+export async function searchSimilarChunks(queryEmbedding, topK = 3, filters = {}) {
   if ( !Array.isArray(queryEmbedding) || queryEmbedding.length !== 768 ) {
     throw new Error("Query embedding must contain 768 dimensions");
   }
@@ -67,6 +67,36 @@ export async function searchSimilarChunks(queryEmbedding, topK = 3) {
   if (!Number.isInteger(topK) || topK <= 0) {
     throw new Error("topK must be a positive integer");
   }
+
+  if (
+    filters === null ||
+    typeof filters !== "object" ||
+    Array.isArray(filters)
+  ) {
+    throw new Error("Filters must be an object");
+  }
+
+  // Build Qdrant payload filters
+  const must = [];
+
+  if (filters.documentId) {
+    must.push({
+      key: "documentId",
+      match: {
+        value: filters.documentId,
+      },
+    });
+  }
+
+  if (filters.documentTitle) {
+    must.push({
+      key: "documentTitle",
+      match: {
+        value: filters.documentTitle,
+      },
+    });
+  }
+
 
   const data = await qdrantRequest(
     `/collections/${COLLECTION}/points/query`,
@@ -76,6 +106,13 @@ export async function searchSimilarChunks(queryEmbedding, topK = 3) {
         query: queryEmbedding,
         limit: topK,
         with_payload: true,
+        ...(must.length > 0
+          ? {
+              filter: {
+                must,
+              },
+            }
+          : {}),
       }),
     }
   );

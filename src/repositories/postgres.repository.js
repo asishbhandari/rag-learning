@@ -69,7 +69,7 @@ export async function deleteChunksByDocumentId(documentId) {
 }
 
 
-export async function searchSimilarChunks(queryEmbedding, topK = 3) {
+export async function searchSimilarChunks(queryEmbedding, topK = 3, filters = {}) {
     if (!Array.isArray(queryEmbedding) || queryEmbedding.length !== 768) {
         throw new Error("Query embedding must contain 768 dimensions");
     }
@@ -78,23 +78,50 @@ export async function searchSimilarChunks(queryEmbedding, topK = 3) {
         throw new Error("topK must be a positive integer");
     }
 
+    if (
+        filters === null ||
+        typeof filters !== "object" ||
+        Array.isArray(filters)
+    ) {
+        throw new Error("Filters must be an object");
+    }
+
+    const conditions = [];
+    const values = [JSON.stringify(queryEmbedding)];
+
+    // Optional document filter
+    if (filters.documentId) {
+        values.push(filters.documentId);
+        conditions.push(`document_id = $${values.length}`);
+    }
+
+    // Optional title filter
+    if (filters.documentTitle) {
+        values.push(filters.documentTitle);
+        conditions.push(`document_title = $${values.length}`);
+    }
+
+    values.push(topK);
+    
+    const whereClause = conditions.length
+        ? `WHERE ${conditions.join(" AND ")}`
+        : "";
+        
     const query = `
         SELECT
-        id,
-        document_id,
-        document_title,
-        chunk_index,
-        content,
-        1 - (embedding <=> $1::vector) AS score
+            id,
+            document_id,
+            document_title,
+            chunk_index,
+            content,
+            1 - (embedding <=> $1::vector) AS score
         FROM document_chunks
+        ${whereClause}
         ORDER BY embedding <=> $1::vector ASC
-        LIMIT $2
+        LIMIT $${values.length}
     `;
 
-    const result = await pool.query(query, [
-        JSON.stringify(queryEmbedding),
-        topK,
-    ]);
+    const result = await pool.query(query, values);
 
     return result.rows.map((row) => ({
         id: row.id,

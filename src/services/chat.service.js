@@ -3,9 +3,9 @@ import { retrieveRelevantChunks } from "./retrieval.service.js";
 import { buildRagPrompt } from "./prompt.service.js";
 import { generateAnswer } from "./generation.service.js";
 
-export async function chat(question, topK = 3) {
+export async function chat(question, topK = 3, filters = {}) {
   // 1. Retrieve relevant chunks
-  const retrievedChunks = await retrieveRelevantChunks(question, topK);
+  const retrievedChunks = await retrieveRelevantChunks(question, topK, filters);
 
   if (retrievedChunks.length === 0) {
     return {

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { ingestDocument } from "../services/ingestion.service.js";
 import { chat } from "../services/chat.service.js";
 import { deleteChunksByDocumentId } from "../repositories/vector.repository.js";
+import { retrieveRelevantChunks } from "../services/retrieval.service.js";
 // import { deleteChunksByDocumentId } from "../repositories/qdrant.repository.js";
 
 
@@ -54,10 +55,34 @@ async function testChat() {
       "Why do MongoDB indexes improve read performance, and what are their disadvantages?";
 
     console.log("\nQuestion:", question);
+
+    const filteredChunks = await retrieveRelevantChunks(
+      question,
+      3,
+      { documentId }
+    );
+
+    console.log("\n========== FILTERED RETRIEVAL ==========");
+
+    filteredChunks.forEach((chunk, index) => {
+      console.log(`Result ${index + 1}:`);
+      console.log("Document:", chunk.documentTitle);
+      console.log("Document ID:", chunk.documentId);
+      console.log("Content:", chunk.content);
+      console.log("--------------------");
+    });
+
+    if (filteredChunks.length === 0) {
+      throw new Error("No chunks found for the specified document");
+    }
+
+    if (filteredChunks.some(chunk => chunk.documentId !== documentId)) {
+      throw new Error("Document filter returned unrelated chunks");
+    }
     console.log("\nGenerating answer...\n");
 
     // Step 3: Execute complete RAG flow
-    const result = await chat(question, 3);
+    const result = await chat(question, 3, { documentId });``
 
     // Step 4: Validate response
     assert.ok(result.answer.length > 0);
@@ -67,7 +92,7 @@ async function testChat() {
     console.log(result.answer);
 
     console.log("\n========== SOURCES ==========\n");
-
+``
     result.sources.forEach((source, index) => {
       console.log(`Source ${index + 1}:`);
       console.log("Document:", source.documentTitle);
