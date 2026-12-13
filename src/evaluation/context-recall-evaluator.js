@@ -40,6 +40,20 @@ Rules:
 7. Do not assume that information exists in the context.
 8. Do not omit reference answer claims.
 
+CLAIM EXTRACTION RULES:
+1. Extract every distinct factual claim from the reference answer.
+2. Do not skip the first sentence or any claim because it seems obvious.
+3. Split compound sentences into separate atomic claims.
+4. Preserve the original meaning of every claim.
+5. Do not add claims that are not present in the reference answer.
+6. Return one claim for each distinct factual statement.
+
+CLASSIFICATION RULES:
+- supported: The retrieved context explicitly supports the claim.
+- unsupported: The retrieved context does not contain evidence for the claim.
+- uncertain: The context contains partially relevant or ambiguous evidence.
+Do not use uncertain simply because a claim is absent from the context.
+
 Return ONLY valid JSON in this format:
 
 {
