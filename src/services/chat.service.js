@@ -6,7 +6,9 @@ import { generateAnswer } from "./generation.service.js";
 import { validateCitations } from "../utils/citation-validator.js";
 import { verifyCitations } from "./citation-verification.service.js";
 
-export async function chat(question, topK = 3, filters = {}) {
+export async function chat(question, topK = 3, filters = {}, options = {}) {
+  const { includeRetrievedChunks = false } = options;
+
   // 1. Retrieve relevant chunks
   const retrievedChunks = await retrieveRelevantChunks(
     question,
@@ -14,6 +16,7 @@ export async function chat(question, topK = 3, filters = {}) {
     filters
   );
 
+  // 2. Handle empty retrieval
   if (retrievedChunks.length === 0) {
     return {
       answer: "I could not find relevant information in the available documents.",
@@ -25,33 +28,40 @@ export async function chat(question, topK = 3, filters = {}) {
       },
       semanticCitationVerification: {
         isValid: true,
+        coverage: {
+          totalClaims: 0,
+          supportedClaims: 0,
+          unsupportedClaims: 0,
+          uncertainClaims: 0,
+        },
         claims: [],
       },
+      ...(includeRetrievedChunks ? { retrievedChunks: [] } : {}),
     };
   }
 
-  // 2. Construct context
+  // 3. Construct context
   const { context } = buildRagPrompt(question, retrievedChunks);
 
-  // 3. Generate answer
+  // 4. Generate answer
   const answer = await generateAnswer({
     question,
     context,
   });
 
-  // 4. Validate citation references
+  // 5. Validate citation references
   const citationValidation = validateCitations(
     answer,
     retrievedChunks
   );
 
-  // 5. Verify semantic support
+  // 6. Verify semantic support
   const semanticCitationVerification = await verifyCitations(
     answer,
     retrievedChunks
   );
 
-  // 6. Prepare source metadata
+  // 7. Prepare source metadata
   const sources = retrievedChunks.map(chunk => ({
     documentId: chunk.documentId,
     documentTitle: chunk.documentTitle,
@@ -59,11 +69,14 @@ export async function chat(question, topK = 3, filters = {}) {
     score: chunk.score,
   }));
 
-  // 7. Return complete RAG response
+  // 8. Return complete RAG response
   return {
     answer,
     sources,
     citationValidation,
     semanticCitationVerification,
+
+    // Expose full chunks only when explicitly requested.
+    ...(includeRetrievedChunks ? { retrievedChunks } : {}),
   };
 }

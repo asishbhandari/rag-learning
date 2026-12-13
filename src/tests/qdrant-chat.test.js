@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { ingestDocument } from "../services/ingestion.service.js";
 import { chat } from "../services/chat.service.js";
 import { deleteChunksByDocumentId } from "../repositories/vector.repository.js";
-import { retrieveRelevantChunks } from "../services/retrieval.service.js";
-// import { deleteChunksByDocumentId } from "../repositories/qdrant.repository.js";
 
+import { evaluateRagResponse } from "../evaluation/evaluation-runner.js";
+import { evaluationDataset } from "../evaluation/dataset.js";
+import { retrieveRelevantChunks } from "../services/retrieval.service.js";
 
 const documentText = `
 MongoDB indexing is an important technique for improving query performance.
@@ -36,7 +37,22 @@ async function testChat() {
   let documentId;
 
   try {
-    // Step 1: Ingest document
+    // Step 1: Find the evaluation test case
+    const evaluationCase = evaluationDataset.find(
+      (item) => item.id === "mongodb-indexes-001"
+    );
+
+    if (!evaluationCase) {
+      throw new Error(
+        "MongoDB evaluation test case not found in dataset"
+      );
+    }
+
+    const question = evaluationCase.question;
+
+    console.log("\n========== DOCUMENT INGESTION ==========");
+
+    // Step 2: Ingest document
     const ingestionResult = await ingestDocument({
       title: "MongoDB Performance Guide",
       text: documentText,
@@ -50,58 +66,120 @@ async function testChat() {
       "chunks"
     );
 
-    // Step 2: Ask a question
-    const question ="Why do MongoDB indexes improve read performance, and what are their disadvantages?";
-
     console.log("\nQuestion:", question);
 
-    const filteredChunks = await retrieveRelevantChunks(
+    console.log("\n========== RETRIEVAL DIAGNOSTICS ==========");
+
+console.log("Ingestion result:");
+console.dir(ingestionResult, { depth: null });
+
+// Test A: Retrieval without document filter
+const unfilteredChunks = await retrieveRelevantChunks(question, 3);
+
+console.log("\nUnfiltered retrieval count:", unfilteredChunks.length);
+
+console.log(
+  "Unfiltered document IDs:",
+  unfilteredChunks.map(chunk => chunk.documentId)
+);
+
+// Test B: Retrieval with document filter
+const filteredChunks = await retrieveRelevantChunks(
+  question,
+  3,
+  { documentId }
+);
+
+console.log("\nFiltered retrieval count:", filteredChunks.length);
+
+console.log(
+  "Expected document ID:",
+  documentId
+);
+
+console.log(
+  "Filtered document IDs:",
+  filteredChunks.map(chunk => chunk.documentId)
+);
+
+console.log("\n==========================================");
+
+    console.log("\n========== RAG CHAT ==========");
+
+    // Step 3: Execute complete RAG flow
+    const result = await chat(
       question,
       3,
-      { documentId }
+      { documentId },
+      { includeRetrievedChunks: true }
     );
 
-    console.log("\n========== FILTERED RETRIEVAL ==========");
+    // Step 4: Validate response
+    assert.ok(
+      typeof result.answer === "string" &&
+      result.answer.trim().length > 0,
+      "RAG answer must not be empty"
+    );
 
-    filteredChunks.forEach((chunk, index) => {
+    assert.ok(
+      result.sources.length > 0,
+      "At least one source must be returned"
+    );
+
+    assert.ok(
+      Array.isArray(result.retrievedChunks) &&
+      result.retrievedChunks.length > 0,
+      "Retrieved chunks must be returned for evaluation"
+    );
+
+    assert.ok(
+      result.retrievedChunks.every(
+        (chunk) => chunk.documentId === documentId
+      ),
+      "Retrieved chunks must belong to the ingested document"
+    );
+
+    console.log("\n========== RETRIEVED CHUNKS ==========");
+
+    result.retrievedChunks.forEach((chunk, index) => {
       console.log(`Result ${index + 1}:`);
       console.log("Document:", chunk.documentTitle);
       console.log("Document ID:", chunk.documentId);
+      console.log("Chunk:", chunk.chunkIndex);
       console.log("Content:", chunk.content);
       console.log("--------------------");
     });
 
-    if (filteredChunks.length === 0) {
-      throw new Error("No chunks found for the specified document");
-    }
-
-    if (filteredChunks.some(chunk => chunk.documentId !== documentId)) {
-      throw new Error("Document filter returned unrelated chunks");
-    }
-    console.log("\nGenerating answer...\n");
-
-    // Step 3: Execute complete RAG flow
-    const result = await chat(question, 3, { documentId });``
-
-    // Step 4: Validate response
-    assert.ok(result.answer.length > 0);
-    assert.ok(result.sources.length > 0);
+    // Step 5: Citation validation
     console.log("\n========== CITATION VALIDATION ==========");
-    console.log(result.citationValidation);
+    console.dir(result.citationValidation, { depth: null });
 
-    console.log("\n========== SEMANTIC CITATION VERIFICATION ==========");
+    assert.equal(
+      typeof result.citationValidation.isValid,
+      "boolean"
+    );
+
+    // Step 6: Semantic citation verification
+    console.log(
+      "\n========== SEMANTIC CITATION VERIFICATION =========="
+    );
+
     console.dir(result.semanticCitationVerification, {
       depth: null,
     });
 
-    console.log("\n========== CLAIM COVERAGE ==========");
-    console.log(result.semanticCitationVerification.coverage);
+    assert.ok(
+      result.semanticCitationVerification.coverage,
+      "Semantic citation coverage must be returned"
+    );
 
-    console.log("========== RAG ANSWER ==========\n");
+    // Step 7: Display answer
+    console.log("\n========== RAG ANSWER ==========\n");
     console.log(result.answer);
 
+    // Step 8: Display sources
     console.log("\n========== SOURCES ==========\n");
-``
+
     result.sources.forEach((source, index) => {
       console.log(`Source ${index + 1}:`);
       console.log("Document:", source.documentTitle);
@@ -110,17 +188,81 @@ async function testChat() {
       console.log();
     });
 
-    console.log("RAG chat test passed!");
+    // Step 9: Run all five evaluation metrics
+    console.log("\n========== RAG EVALUATION ==========");
+
+    const evaluationReport = await evaluateRagResponse({
+      question,
+      answer: result.answer,
+      referenceAnswer: evaluationCase.referenceAnswer,
+      retrievedChunks: result.retrievedChunks,
+    });
+
+    console.log("\n========== FINAL EVALUATION REPORT ==========");
+
+    console.dir(evaluationReport, {
+      depth: null,
+    });
+
+    // Step 10: Validate evaluation report
+    assert.equal(
+      evaluationReport.summary.totalMetrics,
+      5
+    );
+
+    assert.equal(
+      evaluationReport.summary.completedMetrics,
+      5
+    );
+
+    assert.equal(
+      evaluationReport.summary.status,
+      "completed"
+    );
+
+    const metrics = evaluationReport.metrics;
+
+    const scores = [
+      metrics.faithfulness.score,
+      metrics.answerRelevance.score,
+      metrics.contextPrecision.score,
+      metrics.contextRecall.score,
+      metrics.answerCorrectness.score,
+    ];
+
+    for (const score of scores) {
+      assert.ok(
+        typeof score === "number" &&
+        score >= 0 &&
+        score <= 1,
+        `Invalid evaluation score: ${score}`
+      );
+    }
+
+    console.log("\n========== INTEGRATION TEST SUMMARY ==========");
+
+    console.log("Document ingestion: PASSED");
+    console.log("Qdrant retrieval: PASSED");
+    console.log("RAG answer generation: PASSED");
+    console.log("Citation validation: PASSED");
+    console.log("Semantic citation verification: PASSED");
+    console.log("Five-metric evaluation: PASSED");
+
+    console.log("\nComplete Qdrant RAG integration test passed!");
 
   } finally {
+    // Step 11: Clean up test document
     if (documentId) {
       await deleteChunksByDocumentId(documentId);
-      console.log("\nTest document cleaned up from selected database.");
+
+      console.log(
+        "\nTest document cleaned up from selected database."
+      );
     }
   }
 }
 
 testChat().catch((error) => {
-  console.error("Qdrant RAG chat test failed:", error);
+  console.error("\nQdrant RAG integration test failed:", error);
   process.exitCode = 1;
 });

@@ -11,12 +11,12 @@ export function buildRagPrompt(question, retrievedChunks) {
   const context = retrievedChunks
     .map((chunk, index) => {
       return `
-[Source ${index + 1}]
-Document: ${chunk.documentTitle}
-Chunk: ${chunk.chunkIndex}
+        [Source ${index + 1}]
+        Document: ${chunk.documentTitle}
+        Chunk: ${chunk.chunkIndex}
 
-${chunk.content}
-`;
+        ${chunk.content}
+      `;
     })
     .join("\n---\n");
 
