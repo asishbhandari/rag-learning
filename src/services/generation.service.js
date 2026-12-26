@@ -1,9 +1,5 @@
 import { generateText } from "../providers/llm/llm.factory.js";
 
-const OLLAMA_BASE_URL = process.env.OLLAMA_BASE_URL || "http://localhost:11434";
-
-const LLM_MODEL = process.env.LLM_MODEL || "qwen2.5:3b";
-
 export async function generateAnswer({question, context}){
     if (!question || typeof question !== "string") {
         throw new Error("Question is required");

@@ -1,41 +1,72 @@
-const QDRANT_URL = process.env.QDRANT_URL || "http://localhost:6333";
+import { aiConfig, vectorConfig } from "../config/ai.config.js";
 
-const COLLECTION = "rag_document_chunks";
+const { url: QDRANT_URL, apiKey: QDRANT_API_KEY, collection: COLLECTION } = vectorConfig.qdrant;
+const DIMENSIONS = aiConfig.embedding.dimensions;
 
 async function qdrantRequest(path, options = {}) {
   const response = await fetch(`${QDRANT_URL}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...(QDRANT_API_KEY ? { "api-key": QDRANT_API_KEY } : {}),
       ...options.headers,
     },
+    signal: AbortSignal.timeout(30_000),
   });
-  const data = await response.json();
 
-  if (!response.ok) {
-    throw new Error(
-      `Qdrant API error (${response.status}): ${JSON.stringify(data)}`
-    );
-  }
-
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : {};
+  if (!response.ok) throw new Error(`Qdrant API error (${response.status}): ${text.slice(0, 500)}`);
   return data;
 }
 
-// Store document chunks in Qdrant.
-export async function saveChunks(chunks) {
-  if (!Array.isArray(chunks) || chunks.length === 0) {
-    throw new Error("Chunks must be a non-empty array");
+const ownerAndDoc = ({ ownerId, documentId }) => {
+  const must = [];
+  if (ownerId) must.push({ key: "ownerId", match: { value: ownerId } });
+  if (documentId) must.push({ key: "documentId", match: { value: documentId } });
+  return must;
+};
+
+export async function ensureReady() {
+  const { result } = await qdrantRequest(`/collections/${COLLECTION}/exists`);
+
+  if (!result?.exists) {
+    console.log(`Creating Qdrant collection "${COLLECTION}" (${DIMENSIONS} dims, Cosine)`);
+    await qdrantRequest(`/collections/${COLLECTION}`, {
+      method: "PUT",
+      body: JSON.stringify({ vectors: { size: DIMENSIONS, distance: "Cosine" } }),
+    });
+  } else {
+    const info = await qdrantRequest(`/collections/${COLLECTION}`);
+    const size = info.result?.config?.params?.vectors?.size;
+    if (size && size !== DIMENSIONS) {
+      throw new Error(
+        `Collection "${COLLECTION}" has ${size}-dim vectors but EMBEDDING_DIMENSIONS=${DIMENSIONS}. ` +
+          `Use a different QDRANT_COLLECTION for this embedding model.`
+      );
+    }
   }
 
-  const points = chunks.map((chunk) => {
-    if (!Array.isArray(chunk.embedding) || chunk.embedding.length !== 768) {
-      throw new Error("Embedding must contain 768 dimensions");
-    }
+  for (const [field_name, field_schema] of [["ownerId", "keyword"], ["documentId", "keyword"], ["createdAt", "datetime"]]) {
+    await qdrantRequest(`/collections/${COLLECTION}/index?wait=true`, {
+      method: "PUT",
+      body: JSON.stringify({ field_name, field_schema }),
+    });
+  }
+}
 
+export async function saveChunks(chunks) {
+  if (!Array.isArray(chunks) || chunks.length === 0) throw new Error("Chunks must be a non-empty array");
+
+  const points = chunks.map((chunk) => {
+    if (!Array.isArray(chunk.embedding) || chunk.embedding.length !== DIMENSIONS) {
+      throw new Error(`Embedding must contain ${DIMENSIONS} dimensions`);
+    }
     return {
       id: chunk.id,
       vector: chunk.embedding,
       payload: {
+        ownerId: chunk.ownerId,
         documentId: chunk.documentId,
         documentTitle: chunk.documentTitle,
         chunkIndex: chunk.chunkIndex,
@@ -47,75 +78,36 @@ export async function saveChunks(chunks) {
     };
   });
 
-  await qdrantRequest(
-    `/collections/${COLLECTION}/points?wait=true`,
-    {
+  for (let i = 0; i < points.length; i += 100) {
+    await qdrantRequest(`/collections/${COLLECTION}/points?wait=true`, {
       method: "PUT",
-      body: JSON.stringify({ points }),
-    }
-  );
-
+      body: JSON.stringify({ points: points.slice(i, i + 100) }),
+    });
+  }
   return chunks;
 }
 
-// Search for semantically similar chunks.
 export async function searchSimilarChunks(queryEmbedding, topK = 3, filters = {}) {
-  if ( !Array.isArray(queryEmbedding) || queryEmbedding.length !== 768 ) {
-    throw new Error("Query embedding must contain 768 dimensions");
+  if (!Array.isArray(queryEmbedding) || queryEmbedding.length !== DIMENSIONS) {
+    throw new Error(`Query embedding must contain ${DIMENSIONS} dimensions`);
   }
-
-  if (!Number.isInteger(topK) || topK <= 0) {
-    throw new Error("topK must be a positive integer");
-  }
-
-  if (
-    filters === null ||
-    typeof filters !== "object" ||
-    Array.isArray(filters)
-  ) {
+  if (!Number.isInteger(topK) || topK <= 0) throw new Error("topK must be a positive integer");
+  if (filters === null || typeof filters !== "object" || Array.isArray(filters)) {
     throw new Error("Filters must be an object");
   }
 
-  // Build Qdrant payload filters
-  const must = [];
+  const must = ownerAndDoc(filters);
+  if (filters.documentTitle) must.push({ key: "documentTitle", match: { value: filters.documentTitle } });
 
-  if (filters.documentId) {
-    must.push({
-      key: "documentId",
-      match: {
-        value: filters.documentId,
-      },
-    });
-  }
-
-  if (filters.documentTitle) {
-    must.push({
-      key: "documentTitle",
-      match: {
-        value: filters.documentTitle,
-      },
-    });
-  }
-
-
-  const data = await qdrantRequest(
-    `/collections/${COLLECTION}/points/query`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        query: queryEmbedding,
-        limit: topK,
-        with_payload: true,
-        ...(must.length > 0
-          ? {
-              filter: {
-                must,
-              },
-            }
-          : {}),
-      }),
-    }
-  );
+  const data = await qdrantRequest(`/collections/${COLLECTION}/points/query`, {
+    method: "POST",
+    body: JSON.stringify({
+      query: queryEmbedding,
+      limit: topK,
+      with_payload: true,
+      ...(must.length ? { filter: { must } } : {}),
+    }),
+  });
 
   return data.result.points.map((point) => ({
     id: point.id,
@@ -127,68 +119,38 @@ export async function searchSimilarChunks(queryEmbedding, topK = 3, filters = {}
   }));
 }
 
-export async function deleteChunksByDocumentId(documentId) {
-  if (!documentId) {
-    throw new Error("Document ID is required");
-  }
-
-  return qdrantRequest(
-    `/collections/${COLLECTION}/points/delete?wait=true`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        filter: {
-          must: [
-            {
-              key: "documentId",
-              match: {
-                value: documentId,
-              },
-            },
-          ],
-        },
-      }),
-    }
-  );
+export async function deleteChunksByDocumentId(documentId, ownerId) {
+  if (!documentId) throw new Error("Document ID is required");
+  return qdrantRequest(`/collections/${COLLECTION}/points/delete?wait=true`, {
+    method: "POST",
+    body: JSON.stringify({ filter: { must: ownerAndDoc({ ownerId, documentId }) } }),
+  });
 }
 
-async function getAllDocumentPoints(documentId = null) {
+export async function deleteExpiredChunks(before) {
+  return qdrantRequest(`/collections/${COLLECTION}/points/delete?wait=true`, {
+    method: "POST",
+    body: JSON.stringify({ filter: { must: [{ key: "createdAt", range: { lt: before.toISOString() } }] } }),
+  });
+}
+
+async function scrollPoints(filters = {}) {
   const points = [];
   let offset;
+  const must = ownerAndDoc(filters);
 
   do {
     const body = {
       limit: 256,
-      with_payload: true,
+      with_payload: ["documentId", "documentTitle", "createdAt"], // skip chunk text
       with_vector: false,
+      ...(offset !== undefined ? { offset } : {}),
+      ...(must.length ? { filter: { must } } : {}),
     };
-
-    if (offset !== undefined) {
-      body.offset = offset;
-    }
-
-    if (documentId) {
-      body.filter = {
-        must: [
-          {
-            key: "documentId",
-            match: { value: documentId },
-          },
-        ],
-      };
-    }
-
-    const response = await qdrantRequest(
-      `/collections/${COLLECTION}/points/scroll`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }
-    );
-
-    const result = response.result;
-
+    const { result } = await qdrantRequest(`/collections/${COLLECTION}/points/scroll`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
     points.push(...(result?.points || []));
     offset = result?.next_page_offset;
   } while (offset !== undefined && offset !== null);
@@ -198,51 +160,40 @@ async function getAllDocumentPoints(documentId = null) {
 
 function groupPointsIntoDocuments(points) {
   const documents = new Map();
-
   for (const point of points) {
-    const payload = point.payload || {};
-    const documentId = payload.documentId;
-
-    if (!documentId) continue;
-
-    if (!documents.has(documentId)) {
-      documents.set(documentId, {
-        documentId,
-        title: payload.documentTitle || "Untitled document",
+    const p = point.payload || {};
+    if (!p.documentId) continue;
+    if (!documents.has(p.documentId)) {
+      documents.set(p.documentId, {
+        documentId: p.documentId,
+        title: p.documentTitle || "Untitled document",
         totalChunks: 0,
-        createdAt: payload.createdAt || null,
+        createdAt: p.createdAt || null,
       });
     }
-
-    const document = documents.get(documentId);
-    document.totalChunks += 1;
-
-    if (
-      payload.createdAt &&
-      (!document.createdAt ||
-        new Date(payload.createdAt) < new Date(document.createdAt))
-    ) {
-      document.createdAt = payload.createdAt;
+    const doc = documents.get(p.documentId);
+    doc.totalChunks += 1;
+    if (p.createdAt && (!doc.createdAt || new Date(p.createdAt) < new Date(doc.createdAt))) {
+      doc.createdAt = p.createdAt;
     }
   }
-
-  return [...documents.values()].sort(
-    (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
-  );
+  return [...documents.values()].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 }
 
-export async function listDocuments() {
-  const points = await getAllDocumentPoints();
-  return groupPointsIntoDocuments(points);
+export async function listDocuments(ownerId) {
+  return groupPointsIntoDocuments(await scrollPoints({ ownerId }));
 }
 
-export async function getDocumentById(documentId) {
-  if (!documentId) {
-    throw new Error("documentId is required");
-  }
-
-  const points = await getAllDocumentPoints(documentId);
-  const documents = groupPointsIntoDocuments(points);
-
+export async function getDocumentById(documentId, ownerId) {
+  if (!documentId) throw new Error("documentId is required");
+  const documents = groupPointsIntoDocuments(await scrollPoints({ documentId, ownerId }));
   return documents[0] || null;
+}
+
+export async function documentExists(documentId, ownerId) {
+  const { result } = await qdrantRequest(`/collections/${COLLECTION}/points/count`, {
+    method: "POST",
+    body: JSON.stringify({ filter: { must: ownerAndDoc({ ownerId, documentId }) }, exact: true }),
+  });
+  return (result?.count || 0) > 0;
 }

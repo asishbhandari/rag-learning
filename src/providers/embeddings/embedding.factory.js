@@ -1,29 +1,20 @@
-
 import { aiConfig } from "../../config/ai.config.js";
-import {
-  generateEmbedding as ollamaGenerateEmbedding,
-  generateEmbeddings as ollamaGenerateEmbeddings,
-} from "./ollama.provider.js";
+import { createOpenAICompatibleEmbedder } from "./openai-compatible.provider.js";
+import * as mock from "./mock.provider.js";
 
-const providers = {
-  ollama: {
-    generateEmbedding: ollamaGenerateEmbedding,
-    generateEmbeddings: ollamaGenerateEmbeddings,
-  },
-};
+const { embedding } = aiConfig;
+const OPENAI_COMPATIBLE = ["ollama", "cloudflare", "gemini", "openai-compatible"];
 
-const selectedProvider = providers[aiConfig.embedding.provider];
-
-if (!selectedProvider) {
-  throw new Error(
-    `Unsupported embedding provider: ${aiConfig.embedding.provider}. ` +
-    `Supported providers: ${Object.keys(providers).join(", ")}`
-  );
+function build() {
+  if (embedding.provider === "mock") return mock;
+  if (OPENAI_COMPATIBLE.includes(embedding.provider)) {
+    return createOpenAICompatibleEmbedder({ ...embedding, name: embedding.provider });
+  }
+  throw new Error(`Unsupported embedding provider: ${embedding.provider}. Supported: mock, ${OPENAI_COMPATIBLE.join(", ")}`);
 }
 
-console.log(
-  `Embedding provider selected: ${aiConfig.embedding.provider}`
-);
+const selected = build();
+console.log(`Embedding provider selected: ${embedding.provider} (${embedding.model}, ${embedding.dimensions} dims)`);
 
-export const generateEmbedding = selectedProvider.generateEmbedding;
-export const generateEmbeddings = selectedProvider.generateEmbeddings;
+export const generateEmbedding = selected.generateEmbedding;
+export const generateEmbeddings = selected.generateEmbeddings;

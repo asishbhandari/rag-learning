@@ -1,0 +1,9 @@
+node_modules
+frontend
+.git
+.github
+.env
+.env.*
+src/tests
+*.log
+docker-compose.yml
