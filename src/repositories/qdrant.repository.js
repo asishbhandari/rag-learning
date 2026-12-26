@@ -151,3 +151,98 @@ export async function deleteChunksByDocumentId(documentId) {
     }
   );
 }
+
+async function getAllDocumentPoints(documentId = null) {
+  const points = [];
+  let offset;
+
+  do {
+    const body = {
+      limit: 256,
+      with_payload: true,
+      with_vector: false,
+    };
+
+    if (offset !== undefined) {
+      body.offset = offset;
+    }
+
+    if (documentId) {
+      body.filter = {
+        must: [
+          {
+            key: "documentId",
+            match: { value: documentId },
+          },
+        ],
+      };
+    }
+
+    const response = await qdrantRequest(
+      `/collections/${COLLECTION}/points/scroll`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }
+    );
+
+    const result = response.result;
+
+    points.push(...(result?.points || []));
+    offset = result?.next_page_offset;
+  } while (offset !== undefined && offset !== null);
+
+  return points;
+}
+
+function groupPointsIntoDocuments(points) {
+  const documents = new Map();
+
+  for (const point of points) {
+    const payload = point.payload || {};
+    const documentId = payload.documentId;
+
+    if (!documentId) continue;
+
+    if (!documents.has(documentId)) {
+      documents.set(documentId, {
+        documentId,
+        title: payload.documentTitle || "Untitled document",
+        totalChunks: 0,
+        createdAt: payload.createdAt || null,
+      });
+    }
+
+    const document = documents.get(documentId);
+    document.totalChunks += 1;
+
+    if (
+      payload.createdAt &&
+      (!document.createdAt ||
+        new Date(payload.createdAt) < new Date(document.createdAt))
+    ) {
+      document.createdAt = payload.createdAt;
+    }
+  }
+
+  return [...documents.values()].sort(
+    (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+  );
+}
+
+export async function listDocuments() {
+  const points = await getAllDocumentPoints();
+  return groupPointsIntoDocuments(points);
+}
+
+export async function getDocumentById(documentId) {
+  if (!documentId) {
+    throw new Error("documentId is required");
+  }
+
+  const points = await getAllDocumentPoints(documentId);
+  const documents = groupPointsIntoDocuments(points);
+
+  return documents[0] || null;
+}

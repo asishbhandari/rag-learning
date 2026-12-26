@@ -21,6 +21,9 @@ export async function ingestDocument({ title, text }) {
     // 2. Split document into chunks
     const textChunks = chunkText(text);
 
+    if (textChunks.length === 0) {
+        throw new Error("No text chunks were generated");
+    }
     // 3. Generate an embedding for each chunk
     const processedChunks = [];
 
@@ -41,7 +44,7 @@ export async function ingestDocument({ title, text }) {
     }
 
     // 4. Save all processed chunks
-    saveChunks(processedChunks);
+    await saveChunks(processedChunks);
 
     // 5. Return ingestion summary
     return {

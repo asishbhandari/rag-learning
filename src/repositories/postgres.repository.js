@@ -132,3 +132,28 @@ export async function searchSimilarChunks(queryEmbedding, topK = 3, filters = {}
         score: Number(row.score),
     }));
 }
+
+
+export async function listDocuments() {
+    const query=`
+        SELECT 
+            document_id,
+            document_title,
+            COUNT(*)::INTEGER AS total_chunks,
+            MIN(created_at) AS created_at
+        FROM document_chunks
+        GROUP BY document_id, document_title
+        ORDER BY created_at DESC
+    `;
+
+    const { rows } = await pool.query(query);
+    const row = rows[0];
+    if (!row) return null;
+
+    return {
+        documentId: row.document_id,
+        title: row.document_title,
+        totalChunks: row.total_chunks,
+        createdAt: row.created_at,
+    };
+}
