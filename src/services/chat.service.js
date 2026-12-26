@@ -7,6 +7,7 @@ import { generateAnswer } from "./generation.service.js";
 
 import { validateCitations } from "../utils/citation-validator.js";
 import { verifyCitations } from "./citation-verification.service.js";
+import { aiConfig } from "../config/ai.config.js";
 
 export async function chat(
   question,
@@ -98,13 +99,11 @@ export async function chat(
   // 6. Semantic citation verification.
   start = performance.now();
 
-  const semanticCitationVerification = await verifyCitations(
-    answer,
-    retrievedChunks
-  );
+  const semanticCitationVerification = aiConfig.features.semanticVerification
+    ? await verifyCitations(answer, retrievedChunks)
+    : { isValid: null, skipped: true, reason: "Semantic verification disabled" };
 
-  timings.semanticVerificationMs =
-    performance.now() - start;
+  timings.semanticVerificationMs = performance.now() - start;
 
   // 7. Prepare source metadata.
   const sources = retrievedChunks.map((chunk) => ({
